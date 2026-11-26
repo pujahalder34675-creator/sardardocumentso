@@ -1,0 +1,57 @@
+name: documenso-local
+
+services:
+  database:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: documenso
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: documenso
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - database:/var/lib/postgresql/data
+
+  inbucket:
+    image: inbucket/inbucket
+    ports:
+      - '127.0.0.1:9000:9000'
+    healthcheck:
+      test: ['CMD', 'wget', '-Y', 'off', '-q', '-O', '/dev/null', 'http://127.0.0.1:9000/']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  documenso:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    env_file: ${DOCUMENSO_LOCAL_ENV_FILE:-.env}
+    environment:
+      PORT: ${PORT:-3000}
+    depends_on:
+      database:
+        condition: service_healthy
+      inbucket:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -Y off -q -O /dev/null "http://127.0.0.1:$$PORT/api/health"']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    ports:
+      - '127.0.0.1:${PORT:-3000}:${PORT:-3000}'
+    volumes:
+      - type: bind
+        source: ${DOCUMENSO_SIGNING_CERT_FILE:-${HOME}/.local/state/documenso/signing/cert.p12}
+        target: /opt/documenso/cert.p12
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  database:
